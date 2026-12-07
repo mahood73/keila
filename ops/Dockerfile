@@ -1,4 +1,4 @@
-FROM elixir:1.20-otp-29-alpine AS build
+FROM elixir:1.20-otp-29-alpine@sha256:4d35769da01630e0e623a439a6487b892f724b8698bd98fbefdd487048e5f909 AS build
 
 ARG WITH_EXTRA=0
 ARG KEILA_CLOUD=0
@@ -23,7 +23,7 @@ RUN mix deps.clean mime --build && \
     mix assets.deploy && \
     mix release
 
-FROM elixir:1.20-otp-29-alpine
+FROM elixir:1.20-otp-29-alpine@sha256:4d35769da01630e0e623a439a6487b892f724b8698bd98fbefdd487048e5f909
 ENV HOME=/opt/app
 
 WORKDIR ${HOME}
