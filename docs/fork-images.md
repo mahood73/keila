@@ -10,6 +10,9 @@ The **ARM64 image** workflow runs on pull requests, pushes to `main` and
 `codex/arm64-image-build`, tags matching `keila-v*`, and manual dispatches once
 the workflow is present on the default branch. Pull requests test/build only.
 Pushes and manual runs publish only after tests and the image smoke test pass.
+Enabling Actions does not replay earlier pushes: if no runs appear after enabling
+workflows, make a new commit on the build branch. The manual Run workflow control
+is available after this workflow reaches the default branch.
 Upstream's Docker Hub/Cloud publishing workflows are replaced in this branch.
 
 - Native runner: `ubuntu-24.04-arm`, output `linux/arm64`.
