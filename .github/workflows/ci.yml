@@ -3,7 +3,7 @@ name: ARM64 image
 on:
   pull_request:
   push:
-    branches: [main, codex/arm64-image-build]
+    branches: [release/0.40.2, codex/arm64-image-build]
     tags: ["keila-v*"]
   workflow_dispatch:
 

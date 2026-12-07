@@ -4,15 +4,20 @@ This fork builds Keila for the ARM64 author-platform VPS. It starts from upstrea
 v0.40.2 (`d5f83d32bb0141265490755e893111d9fd3e9e1b`). No workflow writes to
 pentacent repositories or registries. Deployment is a separate decision.
 
+The maintained base is `release/0.40.2`, created at the deployed upstream tag.
+The fork's `main` contains newer upstream development and is left untouched.
+Image-build PRs target the release branch so merging does not silently upgrade
+Keila. The workflow does not automatically publish pushes to `main`.
+
 ## Build and publish
 
-The **ARM64 image** workflow runs on pull requests, pushes to `main` and
+The **ARM64 image** workflow runs on pull requests, pushes to `release/0.40.2` and
 `codex/arm64-image-build`, tags matching `keila-v*`, and manual dispatches once
 the workflow is present on the default branch. Pull requests test/build only.
 Pushes and manual runs publish only after tests and the image smoke test pass.
 Enabling Actions does not replay earlier pushes: if no runs appear after enabling
 workflows, make a new commit on the build branch. The manual Run workflow control
-is available after this workflow reaches the default branch.
+requires this workflow's dispatch trigger on the repository's default branch.
 Upstream's Docker Hub/Cloud publishing workflows are replaced in this branch.
 
 - Native runner: `ubuntu-24.04-arm`, output `linux/arm64`.
