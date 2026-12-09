@@ -13,6 +13,7 @@ defmodule Keila.Mailings.MessageActions.Unsubscription do
     |> tap_if_not_nil(&update_contact/1)
     |> tap_if_not_nil(&log_event/1)
 
+    Keila.Mailings.WelcomeSequence.unsubscribe_message(message_id)
     :ok
   end
 

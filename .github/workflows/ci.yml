@@ -3,7 +3,7 @@ name: ARM64 image
 on:
   pull_request:
   push:
-    branches: [release/0.40.2, codex/arm64-image-build]
+    branches: [release/0.40.2, codex/arm64-image-build, codex/welcome-followup-proof]
     tags: ["keila-v*"]
   workflow_dispatch:
 
@@ -53,6 +53,8 @@ jobs:
           provenance: false
       - name: Smoke-test the image without outbound access
         run: sh ops/smoke-image.sh keila:ci
+      - name: Verify welcome follow-ups against an isolated SMTP sink
+        run: python3 ops/welcome-proof.py --image keila:ci
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4
@@ -83,6 +85,6 @@ jobs:
             echo "Tag: $image:$tag"
             echo "Deploy by digest: $image@$digest"
             echo 'Build flags: WITH_EXTRA=0, KEILA_CLOUD=0'
-            echo 'Startup, database migrations and application restart passed on an isolated network.'
+            echo 'Startup, database migrations, SMTP follow-ups, unsubscribe and restart/retry proofs passed in isolated environments.'
             echo 'Publishing does not deploy to the VPS. Confirm package visibility is public before anonymous pulls.'
           } >> "$GITHUB_STEP_SUMMARY"

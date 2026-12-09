@@ -24,6 +24,7 @@ defmodule KeilaWeb.FormEditLive do
       |> assign(:welcome_email_available, session["welcome_email_available"])
       |> assign(:current_tab, "settings")
       |> assign(:email_params, %{})
+      |> assign(:followup_params, Enum.map(form.welcome_followups, &dump_embed/1))
       |> put_default_assigns()
 
     {:ok, socket}
@@ -44,7 +45,10 @@ defmodule KeilaWeb.FormEditLive do
 
     changeset = Form.update_changeset(socket.assigns.form, params)
 
-    {:noreply, put_form_changeset(socket, changeset)}
+    {:noreply,
+     socket
+     |> assign(:followup_params, params["welcome_followups"])
+     |> put_form_changeset(changeset)}
   end
 
   def handle_event("save", params, socket) do
@@ -58,6 +62,25 @@ defmodule KeilaWeb.FormEditLive do
       {:error, changeset} ->
         {:noreply, socket |> assign(:changeset, changeset) |> put_default_assigns()}
     end
+  end
+
+  def handle_event("add_followup", _params, socket) do
+    followup = %{
+      "id" => Ecto.UUID.generate(),
+      "delay_days" => nil,
+      "email" => dump_embed(Form.new_email())
+    }
+
+    {:noreply,
+     put_followups(socket, socket.assigns.followup_params ++ [followup], %{
+       "welcome_followups_enabled" => true
+     })}
+  end
+
+  def handle_event("remove_followup", %{"id" => id}, socket) do
+    followups = Enum.reject(socket.assigns.followup_params, &(&1["id"] == id))
+    params = if followups == [], do: %{"welcome_followups_enabled" => false}, else: %{}
+    {:noreply, put_followups(socket, followups, params)}
   end
 
   def handle_event("reset_email", %{"email" => name}, socket) do
@@ -85,6 +108,15 @@ defmodule KeilaWeb.FormEditLive do
   # Email params are stored separately because they don't come
   # from an input in the form and need to be re-merged with the
   # form params when updating the changeset.
+  defp put_email_params(socket, "welcome_followup_" <> id, params) do
+    followups =
+      Enum.map(socket.assigns.followup_params, fn step ->
+        if step["id"] == id, do: Map.update!(step, "email", &Map.merge(&1, params)), else: step
+      end)
+
+    put_followups(socket, followups)
+  end
+
   defp put_email_params(socket, name, params) do
     changeset = Form.update_changeset(socket.assigns.changeset, %{name => params})
 
@@ -94,7 +126,26 @@ defmodule KeilaWeb.FormEditLive do
   end
 
   defp merge_email_params(params, socket) do
-    Map.merge(params, socket.assigns.email_params)
+    edits = Map.get(params, "welcome_followups", %{}) |> Map.values() |> Map.new(&{&1["id"], &1})
+
+    followups =
+      Enum.map(socket.assigns.followup_params, fn step ->
+        Map.merge(step, Map.take(Map.get(edits, step["id"], %{}), ["delay_days"]))
+      end)
+
+    params
+    |> Map.merge(socket.assigns.email_params)
+    |> Map.put("welcome_followups", followups)
+  end
+
+  defp dump_embed(embed) do
+    embed |> Ecto.embedded_dump(:json) |> Jason.encode!() |> Jason.decode!()
+  end
+
+  defp put_followups(socket, followups, params \\ %{}) do
+    params = Map.put(params, "welcome_followups", followups)
+    changeset = Form.update_changeset(socket.assigns.changeset, params)
+    socket |> assign(:followup_params, followups) |> put_form_changeset(changeset)
   end
 
   defp put_new_field_defaults(params) do
