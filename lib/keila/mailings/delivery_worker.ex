@@ -25,12 +25,11 @@ defmodule Keila.Mailings.DeliveryWorker do
       )
       |> Keila.Repo.one()
 
-    with :ok <- ensure_message(message),
-         :ok <- ensure_sender(message.sender),
-         {:ok, email} <- email_from_message(message) do
-      Keila.Mailer.deliver_with_sender(email, message.sender)
+    if message && message.welcome_step_id do
+      Keila.Mailings.WelcomeSequence.deliver(message, &email_from_message/1)
+    else
+      deliver_legacy(message)
     end
-    |> then(fn result -> handle_result(result, message) end)
   rescue
     e ->
       set_message_failed(%Message{id: id})
@@ -40,6 +39,15 @@ defmodule Keila.Mailings.DeliveryWorker do
       )
 
       {:cancel, :exception}
+  end
+
+  defp deliver_legacy(message) do
+    with :ok <- ensure_message(message),
+         :ok <- ensure_sender(message.sender),
+         {:ok, email} <- email_from_message(message) do
+      Keila.Mailer.deliver_with_sender(email, message.sender)
+    end
+    |> then(fn result -> handle_result(result, message) end)
   end
 
   defp ensure_message(%Message{}), do: :ok

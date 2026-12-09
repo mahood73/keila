@@ -674,6 +674,84 @@
                 </div>
               </div>
             <% end) %>
+
+            <div id="welcome-followups" class="flex flex-col gap-4" x-show="enable">
+              <h2 class="text-xl">{gettext("Follow-up emails")}</h2>
+              <p class="text-gray-300 text-sm">
+                {gettext(
+                  "Send more welcome emails in order. Each delay starts after the previous email is sent. Follow-ups require double opt-in."
+                )}
+              </p>
+              <%= with_validation(f, :welcome_followups_enabled) do %>
+                <%= label(f, :welcome_followups_enabled) do %>
+                  {checkbox(f, :welcome_followups_enabled, class: "text-emerald-500")}
+                  {gettext("Send follow-up emails")}
+                <% end %>
+              <% end %>
+              <p class="text-gray-300 text-sm">
+                {gettext(
+                  "Disabling follow-ups or adding or removing an email stops pending sequences when you save. Re-enabling starts with new signups only."
+                )}
+              </p>
+              <%= inputs_for(f, :welcome_followups, [skip_hidden: true], fn step -> %>
+                <% email = Ecto.Changeset.get_field(step.source, :email) %>
+                {hidden_input(step, :id)}
+                <div
+                  id={"followup-#{input_value(step, :id)}"}
+                  class="flex flex-col gap-3 border border-gray-600 rounded p-4"
+                >
+                  <h3 class="font-bold">
+                    {gettext("Welcome %{number}", number: step.index + 2)}
+                  </h3>
+                  <div class="form-row">
+                    {label(step, :delay_days, gettext("Days after the previous email"))}
+                    <%= with_validation(step, :delay_days) do %>
+                      {number_input(step, :delay_days,
+                        value:
+                          input_value(step, :delay_days) ||
+                            (input_value(step, :delay_seconds) &&
+                               if(rem(input_value(step, :delay_seconds), 86_400) == 0,
+                                 do: div(input_value(step, :delay_seconds), 86_400),
+                                 else: input_value(step, :delay_seconds) / 86_400
+                               )),
+                        min: 1,
+                        max: 365,
+                        step: 1,
+                        required: true,
+                        class: "text-black w-full"
+                      )}
+                    <% end %>
+                  </div>
+                  <p class="text-sm">{(email && email.subject) || gettext("Choose an email")}</p>
+                  <div class="flex gap-2">
+                    <button
+                      type="button"
+                      class="button button--cta"
+                      phx-click="open"
+                      phx-target={"#welcome_followup_#{input_value(step, :id)}"}
+                    >
+                      {render_icon(:pencil_alt)} {gettext("Edit email")}
+                    </button>
+                    <button
+                      type="button"
+                      class="button button--text"
+                      phx-click="remove_followup"
+                      phx-value-id={input_value(step, :id)}
+                    >
+                      {gettext("Remove")}
+                    </button>
+                  </div>
+                </div>
+              <% end) %>
+              <button
+                id="add-followup"
+                type="button"
+                class="button button--cta"
+                phx-click="add_followup"
+              >
+                {gettext("Add follow-up email")}
+              </button>
+            </div>
           </div>
         <% else %>
           <div class="flex gap-4 items-center">
@@ -914,3 +992,15 @@
 
 {render(KeilaWeb.EmailEditorView, "_preview_dialog.html", assigns)}
 {render(KeilaWeb.EmailEditorView, "_wysiwyg_dialogs.html", assigns)}
+
+<%= for step <- Ecto.Changeset.get_field(@changeset, :welcome_followups) do %>
+  <.live_component
+    module={KeilaWeb.EmailDialogLiveComponent}
+    id={"welcome_followup_#{step.id}"}
+    email={step.email || Keila.Contacts.Form.new_email()}
+    title={gettext("Follow-up Email")}
+    project_id={@current_project.id}
+    templates={@templates}
+    preview_assigns={%{"unsubscribe_link" => "#unsubscribe-preview-link"}}
+  />
+<% end %>
