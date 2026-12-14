@@ -26,7 +26,9 @@ Upstream's Docker Hub/Cloud publishing workflows are replaced in this branch.
 - `ops/Dockerfile` pins the same Elixir base digest used by author-platform.
 - Flags: `WITH_EXTRA=0`, `KEILA_CLOUD=0`; no Cloud license or mail credentials.
 - Registry: `ghcr.io/mahood73/keila`.
-- Every published build gets `sha-<full source commit>`. Permanent release aliases
+- Every published build gets unique `sha-<source>-run-<run-id>-<attempt>`. The
+  canonical `sha-<source>` alias is created only if absent and never moved, so
+  rebuilding the same source preserves its earlier image. Permanent release aliases
   use `<upstream>-hoodhaus-followups.<revision>`, e.g.
   `0.40.2-hoodhaus-followups.1`. There is no floating `latest` tag.
 - Authentication uses the workflow's `GITHUB_TOKEN` with `packages: write`.
@@ -96,11 +98,15 @@ may point at a later metadata/workflow commit.
    native ARM64 image, startup/restart smoke and isolated SMTP proof. Review
    the successful `ARM64 image` publication run and its digest/source evidence.
 2. Update `ops/release.json` with the upstream version, next fork revision,
-   tested full source SHA and exact registry manifest digest. The source must
+   tested full source SHA, exact registry manifest digest and `artifact_tag`
+   from the successful build summary. A same-source rebuild must use its unique
+   run/attempt tag; old descriptors without this field retain the historical
+   `sha-<source>` default. The source must
    be an ancestor of this checkout and contain the welcome-follow-up code.
 3. Run `python3 ops/promote-release.py --ref keila-v0.40.2-hoodhaus-followups.1`
    (substitute the selected release). Verification is read-only by default.
-   It checks source version, successful publication CI, SHA-tag identity,
+   It checks source version, successful push or manual-dispatch publication CI,
+   exact run/attempt for unique candidates, candidate-tag identity,
    manifest/config hashes, platform and source labels. An existing release
    must resolve to the identical manifest; lookup errors never mean missing.
 4. Review/commit the metadata and workflow, then create and push the matching

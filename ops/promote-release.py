@@ -7,23 +7,25 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import urllib.error
-import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-REPOSITORY = 'mahood73/keila'
-IMAGE = f'ghcr.io/{REPOSITORY}'
-ACCEPT = 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json'
+from registry import ACCEPT, IMAGE, REPOSITORY, Registry, fetch
 
 
-def fetch(url, headers=None, missing_ok=False):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=30) as response:
-            return response.read()
-    except urllib.error.HTTPError as error:
-        if missing_ok and error.code == 404:
-            return None
-        raise SystemExit(f'HTTP {error.code} checking {url}') from None
+def verify_ci(source, artifact_tag, headers):
+    prefix = f'sha-{source}'
+    match = re.fullmatch(re.escape(prefix) + r'-run-([1-9]\d*)-([1-9]\d*)', artifact_tag)
+    assert artifact_tag == prefix or match, 'Candidate tag must identify this source and optional run/attempt'
+    if match:
+        run_id, attempt = match.groups()
+        runs = [json.loads(fetch(f'https://api.github.com/repos/{REPOSITORY}/actions/runs/{run_id}/attempts/{attempt}', headers))]
+    else:
+        runs = json.loads(fetch(f'https://api.github.com/repos/{REPOSITORY}/actions/runs?head_sha={source}&status=success&per_page=100', headers))['workflow_runs']
+    assert any(run['head_sha'] == source and run['path'] == '.github/workflows/ci.yml'
+               and run['name'] == 'ARM64 image' and run['conclusion'] == 'success'
+               and run['event'] in ('push', 'workflow_dispatch')
+               and (not match or (str(run['id']) == run_id and str(run['run_attempt']) == attempt))
+               for run in runs), 'No successful ARM64 publication CI for this source/candidate'
 
 
 def main():
@@ -47,21 +49,17 @@ def main():
     headers = {'Accept': 'application/vnd.github+json'}
     if os.environ.get('GH_TOKEN'):
         headers['Authorization'] = f"Bearer {os.environ['GH_TOKEN']}"
-    runs = json.loads(fetch(f'https://api.github.com/repos/{REPOSITORY}/actions/runs?head_sha={source}&event=push&status=success&per_page=100', headers))['workflow_runs']
-    assert any(run['head_sha'] == source and run['path'] == '.github/workflows/ci.yml'
-               and run['name'] == 'ARM64 image' and run['conclusion'] == 'success' for run in runs), 'No successful ARM64 publication CI for this source'
-    token = json.loads(fetch(f'https://ghcr.io/token?service=ghcr.io&scope=repository:{REPOSITORY}:pull'))['token']
-    registry_headers = {'Authorization': f'Bearer {token}', 'Accept': ACCEPT}
-
-    def manifest(ref, missing_ok=False):
-        return fetch(f'https://ghcr.io/v2/{REPOSITORY}/manifests/{ref}', registry_headers, missing_ok)
+    artifact_tag = release.get('artifact_tag', f'sha-{source}')
+    verify_ci(source, artifact_tag, headers)
+    registry = Registry()
+    manifest = registry.manifest
 
     raw = manifest(digest)
     assert 'sha256:' + hashlib.sha256(raw).hexdigest() == digest, 'Source manifest digest mismatch'
-    assert manifest(f'sha-{source}') == raw, 'SHA tag does not identify the reviewed artifact'
+    assert manifest(artifact_tag) == raw, 'Candidate tag does not identify the reviewed artifact'
     data = json.loads(raw)
     assert data.get('mediaType') in ACCEPT.split(', '), 'Single image manifest required; do not wrap it in an index'
-    config_raw = fetch(f"https://ghcr.io/v2/{REPOSITORY}/blobs/{data['config']['digest']}", registry_headers)
+    config_raw = registry.blob(data['config']['digest'])
     assert 'sha256:' + hashlib.sha256(config_raw).hexdigest() == data['config']['digest'], 'Config digest mismatch'
     config = json.loads(config_raw)
     assert config['os'] == 'linux' and config['architecture'] == 'arm64', 'Native ARM64 image required'
