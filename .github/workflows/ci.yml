@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [release/0.40.2, codex/arm64-image-build, codex/welcome-followup-proof]
-    tags: ["keila-v*"]
+    tags: ["keila-v*-hoodhaus-followups.*"]
   workflow_dispatch:
 
 permissions:
@@ -16,11 +16,11 @@ concurrency:
 
 jobs:
   test:
-    if: github.repository == 'mahood73/keila'
+    if: github.repository == 'mahood73/keila' && github.ref_type != 'tag'
     uses: ./.github/workflows/test.yml
 
   image:
-    if: github.repository == 'mahood73/keila'
+    if: github.repository == 'mahood73/keila' && github.ref_type != 'tag'
     needs: test
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -66,18 +66,12 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           SOURCE_SHA: ${{ github.sha }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
           set -eu
           image=ghcr.io/mahood73/keila
           tag="sha-${SOURCE_SHA}"
           docker tag keila:ci "$image:$tag"
           docker push "$image:$tag"
-          if [ "$REF_TYPE" = tag ]; then
-            docker tag keila:ci "$image:$REF_NAME"
-            docker push "$image:$REF_NAME"
-          fi
           digest=$(docker buildx imagetools inspect "$image:$tag" --format '{{json .Manifest.Digest}}' | tr -d '"')
           {
             echo '### Tested ARM64 image'
@@ -88,3 +82,31 @@ jobs:
             echo 'Startup, database migrations, SMTP follow-ups, unsubscribe and restart/retry proofs passed in isolated environments.'
             echo 'Publishing does not deploy to the VPS. Confirm package visibility is public before anonymous pulls.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    if: github.repository == 'mahood73/keila' && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4
+      - name: Verify reviewed artifact and successful source CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ops/promote-release.py --ref "$GITHUB_REF_NAME"
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote manifest without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ops/promote-release.py --ref "$GITHUB_REF_NAME" --publish
