@@ -94,6 +94,7 @@ defmodule Keila.Mailings.Renderer do
       {:ok, tree} ->
         tree
         |> body_or_tree()
+        |> Floki.traverse_and_update(&preserve_link_destination/1)
         |> Floki.text(sep: " ", style: false)
         |> String.replace(~r/\s+/, " ")
         |> String.trim()
@@ -102,6 +103,24 @@ defmodule Keila.Mailings.Renderer do
         ""
     end
   end
+
+  defp preserve_link_destination({"a", attributes, children} = node) do
+    href =
+      Enum.find_value(attributes, "", fn
+        {"href", value} -> String.trim(value)
+        _ -> nil
+      end)
+
+    label = children |> Floki.text(sep: " ", style: false) |> String.trim()
+
+    cond do
+      href == "" or label == href -> node
+      label == "" -> {"a", attributes, [href]}
+      true -> {"a", attributes, children ++ [" (#{href})"]}
+    end
+  end
+
+  defp preserve_link_destination(node), do: node
 
   defp body_or_tree(tree) do
     case Floki.find(tree, "body") do

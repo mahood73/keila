@@ -40,7 +40,58 @@ defmodule Keila.Mailings.Renderer.RenderTest do
     refute output.text_body =~ "max-width"
   end
 
+  test "preserves unsubscribe and download URLs in rendered HTML email text" do
+    input = %Input{
+      type: :html,
+      subject: "Welcome",
+      html_body: """
+      <html><body>
+        <p><a href="https://example.com/book.pdf">Download your book</a></p>
+        <p><a href="{{ unsubscribe_link }}"><strong>Unsubscribe</strong></a></p>
+      </body></html>
+      """,
+      assigns: %{"unsubscribe_link" => "https://example.com/unsubscribe/1?token=a&list=b"}
+    }
+
+    output = Renderer.render(input)
+    assert output.valid?
+    assert output.html_body =~ ~s(href="https://example.com/book.pdf")
+    assert output.html_body =~ ~s(<strong>Unsubscribe</strong>)
+    assert output.text_body =~ "Download your book (https://example.com/book.pdf)"
+    assert output.text_body =~ "Unsubscribe (https://example.com/unsubscribe/1?token=a&list=b)"
+  end
+
+  test "preserves unsubscribe URLs in rendered MJML email text" do
+    input = %Input{
+      type: :mjml,
+      subject: "Welcome",
+      mjml_body: """
+      <mjml><mj-body><mj-section><mj-column>
+        <mj-text><a href="{{ unsubscribe_link }}">Unsubscribe</a></mj-text>
+      </mj-column></mj-section></mj-body></mjml>
+      """,
+      assigns: %{"unsubscribe_link" => "https://example.com/unsubscribe/1"}
+    }
+
+    output = Renderer.render(input)
+    assert output.valid?
+    assert output.text_body =~ "Unsubscribe (https://example.com/unsubscribe/1)"
+    refute output.text_body =~ "mso-table-lspace"
+  end
+
   describe "html_to_text/1" do
+    test "keeps visible URLs once and handles empty or missing link labels and destinations" do
+      html = """
+      <a href="https://example.com/book">https://example.com/book</a>
+      <a href="https://example.com/unsubscribe"></a>
+      <a href="">Empty destination</a>
+      <a>Missing destination</a>
+      """
+
+      assert Renderer.html_to_text(html) ==
+               "https://example.com/book https://example.com/unsubscribe Empty destination Missing destination"
+    end
+
     test "extracts body text without <style> CSS or the <title>" do
       html = """
       <html>

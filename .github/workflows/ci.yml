@@ -3,7 +3,7 @@ name: ARM64 image
 on:
   pull_request:
   push:
-    branches: [release/0.40.2, codex/arm64-image-build, codex/welcome-followup-proof]
+    branches: [release/0.40.2, codex/arm64-image-build, codex/welcome-followup-proof, codex/plain-text-links]
     tags: ["keila-v*-hoodhaus-followups.*"]
   workflow_dispatch:
 

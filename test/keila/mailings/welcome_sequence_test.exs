@@ -112,6 +112,51 @@ defmodule Keila.Mailings.WelcomeSequenceTest do
     assert Repo.aggregate(Keila.Mailings.Campaign, :count) == 0
   end
 
+  test "HTML template welcome and follow-up messages retain their unsubscribe URLs in text", %{
+    form: form,
+    project: project
+  } do
+    template =
+      insert!(:template,
+        project_id: project.id,
+        type: :html,
+        html_body: """
+        <html><body>
+          <p>Welcome to the newsletter.</p>
+          <a href="https://example.com/book.pdf">Download your book</a>
+          <a href="{{ unsubscribe_link }}">Unsubscribe</a>
+        </body></html>
+        """
+      )
+
+    {:ok, form} =
+      Contacts.update_form(form.id, %{
+        welcome_email: %{type: :html, subject: "Welcome 1", template_id: template.id}
+      })
+
+    {:ok, form} =
+      WelcomeSequence.configure(form.id, [
+        %{
+          delay_seconds: 86400,
+          email: %{type: :html, subject: "Welcome 2", template_id: template.id}
+        }
+      ])
+
+    {_contact, run, first, _params} = signup(form)
+    assert :ok = deliver(first)
+    first_message = Repo.get_by!(Message, welcome_step_id: first.id)
+    second = Repo.get_by!(WelcomeStep, run_id: run.id, position: 1) |> make_due()
+    assert :ok = deliver(second)
+    second_message = Repo.get_by!(Message, welcome_step_id: second.id)
+
+    for message <- [first_message, second_message] do
+      link = Keila.Mailings.get_unsubscribe_link(project.id, message.id)
+      assert message.html_body =~ link
+      assert message.text_body =~ "Unsubscribe (#{link})"
+      assert message.text_body =~ "Download your book (https://example.com/book.pdf)"
+    end
+  end
+
   test "invalid and expired confirmations cannot enrol or reactivate a contact", %{form: form} do
     {:ok, pending} = Contacts.create_form_params(form.id, %{"email" => "expired@example.invalid"})
     Repo.update!(change(pending, expires_at: DateTime.add(DateTime.utc_now(:second), -1)))
