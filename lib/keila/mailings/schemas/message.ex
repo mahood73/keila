@@ -39,6 +39,8 @@ defmodule Keila.Mailings.Message do
     belongs_to(:form, Form, type: Form.Id)
     belongs_to(:form_params, FormParams, type: FormParams.Id)
 
+    belongs_to(:welcome_step, Keila.Mailings.WelcomeStep, type: :binary_id)
+
     timestamps()
   end
 
@@ -70,11 +72,13 @@ defmodule Keila.Mailings.Message do
       :campaign_id,
       :sender_id,
       :form_id,
-      :form_params_id
+      :form_params_id,
+      :welcome_step_id
     ])
     |> validate_emails()
     |> Keila.EmailHeader.validate_headers(:headers)
     |> validate_assocs_project()
+    |> unique_constraint(:welcome_step_id)
   end
 
   defp validate_emails(changeset) do

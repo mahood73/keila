@@ -79,6 +79,10 @@ defmodule Keila.Contacts do
 
     with {:ok, updated_contact} <- Repo.update(changeset) do
       maybe_log_status_change(contact, updated_contact)
+
+      if updated_contact.status != :active,
+        do: Keila.Mailings.WelcomeSequence.cancel_contact(updated_contact.id)
+
       {:ok, updated_contact}
     end
   end
@@ -347,10 +351,18 @@ defmodule Keila.Contacts do
   """
   @spec update_form(Form.id(), map()) :: {:ok, Form.t()} | {:error, Changeset.t(Form.t())}
   def update_form(form_id, params) do
-    form_id
-    |> get_form()
-    |> Form.update_changeset(params)
-    |> Repo.update()
+    Repo.transaction(fn ->
+      old = Repo.one!(from(f in Form, where: f.id == ^form_id, lock: "FOR UPDATE"))
+
+      case old |> Form.update_changeset(params) |> Repo.update() do
+        {:ok, updated} ->
+          Keila.Mailings.WelcomeSequence.form_changed(old, updated)
+          updated
+
+        {:error, changeset} ->
+          Repo.rollback(changeset)
+      end
+    end)
   end
 
   @doc """
@@ -455,7 +467,9 @@ defmodule Keila.Contacts do
   @spec update_contact_status(Contact.id(), atom()) :: Contact.t() | nil
   def update_contact_status(contact_id, status) do
     with %Contact{} = contact <- get_contact(contact_id) do
-      contact |> change(%{status: status}) |> Repo.update!()
+      updated = contact |> change(%{status: status}) |> Repo.update!()
+      if status != :active, do: Keila.Mailings.WelcomeSequence.cancel_contact(contact_id)
+      updated
     end
   end
 
@@ -468,21 +482,29 @@ defmodule Keila.Contacts do
   @spec downgrade_contact_status(Contact.id(), :unsubscribed | :unreachable) :: Contact.t() | nil
   def downgrade_contact_status(contact_id, :unsubscribed) do
     with %Contact{} = contact <- get_contact(contact_id) do
-      if contact.status != :unsubscribed do
-        contact |> change(%{status: :unreachable}) |> Repo.update!()
-      else
-        contact
-      end
+      updated =
+        if contact.status != :unsubscribed do
+          contact |> change(%{status: :unreachable}) |> Repo.update!()
+        else
+          contact
+        end
+
+      if updated.status != :active, do: Keila.Mailings.WelcomeSequence.cancel_contact(contact_id)
+      updated
     end
   end
 
   def downgrade_contact_status(contact_id, :unreachable) do
     with %Contact{} = contact <- get_contact(contact_id) do
-      if contact.status not in [:unsubscribed, :unreachable] do
-        contact |> change(%{status: :unreachable}) |> Repo.update!()
-      else
-        contact
-      end
+      updated =
+        if contact.status not in [:unsubscribed, :unreachable] do
+          contact |> change(%{status: :unreachable}) |> Repo.update!()
+        else
+          contact
+        end
+
+      if updated.status != :active, do: Keila.Mailings.WelcomeSequence.cancel_contact(contact_id)
+      updated
     end
   end
 

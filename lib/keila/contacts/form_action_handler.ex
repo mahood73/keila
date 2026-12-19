@@ -26,6 +26,19 @@ defmodule Keila.Contacts.FormActionHandler do
   @spec perform_form_action(Form.t(), map()) ::
           {:ok, Contact.t() | FormParams.t()} | {:error, Changeset.t(Contact.t())}
   def perform_form_action(form, params, opts \\ []) do
+    confirmation_id = params["form_params_id"] || params[:form_params_id]
+
+    if is_binary(confirmation_id) and
+         Keila.Mailings.WelcomeSequence.handles_confirmation?(form, confirmation_id) do
+      Keila.Mailings.WelcomeSequence.confirm(form, params, fn current, accepted ->
+        do_perform_form_action(current, accepted, Keyword.put(opts, :send_welcome, false))
+      end)
+    else
+      do_perform_form_action(form, params, opts)
+    end
+  end
+
+  defp do_perform_form_action(form, params, opts) do
     changeset_transform = Keyword.get(opts, :changeset_transform, & &1)
 
     maybe_get_existing_contact(form, params)
@@ -35,7 +48,7 @@ defmodule Keila.Contacts.FormActionHandler do
     |> Repo.insert_or_update()
     |> case do
       {:ok, contact} ->
-        maybe_send_welcome_email(contact, form)
+        if Keyword.get(opts, :send_welcome, true), do: maybe_send_welcome_email(contact, form)
         {:ok, contact}
 
       {:error, changeset = %{errors: [double_opt_in: {"HMAC missing", _}]}} ->

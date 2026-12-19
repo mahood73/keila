@@ -50,7 +50,7 @@ defmodule Keila.Mailings.WelcomeMessage do
     end)
   end
 
-  defp insert_unrendered_message(contact, form, sender) do
+  defp insert_unrendered_message(contact, form, sender, opts \\ []) do
     %Message{}
     |> Message.changeset(%{
       status: :unrendered,
@@ -61,7 +61,8 @@ defmodule Keila.Mailings.WelcomeMessage do
       project_id: form.project_id,
       sender_id: sender.id,
       contact_id: contact.id,
-      form_id: form.id
+      form_id: form.id,
+      welcome_step_id: Keyword.get(opts, :welcome_step_id)
     })
     |> Repo.insert()
   end
@@ -75,6 +76,46 @@ defmodule Keila.Mailings.WelcomeMessage do
       html_body: output.html_body
     })
     |> Repo.update()
+  end
+
+  @doc false
+  def reserve(contact, form, step_id) do
+    sender = Keila.Mailings.get_sender(form.sender_id)
+
+    with :ok <- ensure_feature_available(form.project_id),
+         :ok <- ensure_account_active(form.project_id),
+         :ok <- ensure_welcome_enabled(form),
+         :ok <- ensure_sender(sender),
+         {:ok, message} <-
+           insert_unrendered_message(contact, form, sender, welcome_step_id: step_id) do
+      message |> Message.changeset(%{status: :ready}) |> Repo.update()
+    end
+  end
+
+  @doc false
+  def refresh(message, contact, form, email) do
+    sender = Keila.Mailings.get_sender(form.sender_id)
+    form = %{form | welcome_email: email}
+
+    with :ok <- ensure_feature_available(form.project_id),
+         :ok <- ensure_account_active(form.project_id),
+         :ok <- ensure_welcome_enabled(form),
+         :ok <- ensure_sender(sender),
+         %{valid?: true} = output <-
+           render(contact, form, Keila.Mailings.get_unsubscribe_link(form.project_id, message.id)) do
+      message
+      |> Message.changeset(%{
+        subject: output.subject,
+        text_body: output.text_body,
+        html_body: output.html_body,
+        recipient_email: contact.email,
+        recipient_name: Contacts.display_name(contact),
+        sender_id: sender.id
+      })
+      |> Repo.update()
+    else
+      _ -> {:error, :rendering_error}
+    end
   end
 
   @preview_contact %Contact{

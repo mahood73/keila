@@ -13,6 +13,10 @@ defmodule Keila.Contacts.Form do
 
     belongs_to(:sender, Sender, type: Sender.Id)
 
+    field(:welcome_followups_enabled, :boolean, default: false)
+    field(:welcome_sequence_revision, :integer, default: 0)
+    embeds_many(:welcome_followups, Keila.Contacts.WelcomeFollowup, on_replace: :delete)
+
     embeds_one(:welcome_email, Email, on_replace: :update)
     embeds_one(:double_opt_in_email, Email, on_replace: :update)
 
@@ -21,20 +25,23 @@ defmodule Keila.Contacts.Form do
 
   def creation_changeset(struct \\ %__MODULE__{}, params) do
     struct
-    |> cast(params, [:name, :project_id, :sender_id])
+    |> cast(params, [:name, :project_id, :sender_id, :welcome_followups_enabled])
     |> cast_embeds()
     |> validate_assoc_projects()
+    |> welcome_sequence_changes()
   end
 
   def update_changeset(struct \\ %__MODULE__{}, params) do
     struct
-    |> cast(params, [:name, :sender_id])
+    |> cast(params, [:name, :sender_id, :welcome_followups_enabled])
     |> cast_embeds()
     |> validate_assoc_projects()
+    |> welcome_sequence_changes()
   end
 
   defp cast_embeds(changeset) do
     changeset
+    |> cast_embed(:welcome_followups)
     |> cast_embed(:settings)
     |> cast_embed(:field_settings,
       sort_param: :field_settings_sort,
@@ -53,6 +60,51 @@ defmodule Keila.Contacts.Form do
     |> validate_assoc_project(:sender, Sender)
     |> validate_embed_assoc_project(:welcome_email, :template, Template)
     |> validate_embed_assoc_project(:double_opt_in_email, :template, Template)
+  end
+
+  defp welcome_sequence_changes(changeset) do
+    followups = get_field(changeset, :welcome_followups)
+    enabled = get_field(changeset, :welcome_followups_enabled)
+    settings = get_field(changeset, :settings)
+
+    changeset =
+      if enabled and followups != [] and not (settings && settings.double_opt_in_required) do
+        add_error(changeset, :welcome_followups_enabled, "requires double opt-in for this proof")
+      else
+        changeset
+      end
+
+    changeset =
+      prepare_changes(changeset, fn cs ->
+        project_id = get_field(cs, :project_id)
+
+        valid =
+          Enum.all?(get_field(cs, :welcome_followups), fn step ->
+            id = step.email && step.email.template_id
+
+            is_nil(id) or
+              cs.repo.exists?(
+                from(t in Template, where: t.id == ^id and t.project_id == ^project_id)
+              )
+          end)
+
+        if valid, do: cs, else: add_error(cs, :welcome_followups, "template not found in project")
+      end)
+
+    old = changeset.data
+    old_enabled = old.settings && old.settings.welcome_enabled
+
+    changed? =
+      Enum.map(old.welcome_followups, & &1.id) != Enum.map(followups, & &1.id) or
+        old.welcome_followups_enabled != enabled or
+        old_enabled != (settings && settings.welcome_enabled) or
+        old.sender_id != get_field(changeset, :sender_id)
+
+    if changed? do
+      put_change(changeset, :welcome_sequence_revision, old.welcome_sequence_revision + 1)
+    else
+      changeset
+    end
   end
 
   defp maybe_ensure_email_embed_exists(changeset, field, enabled_key) do
