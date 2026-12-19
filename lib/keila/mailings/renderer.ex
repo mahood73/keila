@@ -95,14 +95,61 @@ defmodule Keila.Mailings.Renderer do
         tree
         |> body_or_tree()
         |> Floki.traverse_and_update(&preserve_link_destination/1)
-        |> Floki.text(sep: " ", style: false)
-        |> String.replace(~r/\s+/, " ")
+        |> text_with_breaks()
+        |> IO.iodata_to_binary()
+        |> String.replace(~r/[^\S\n]+/u, " ")
+        |> String.replace(~r/ *\n */, "\n")
+        |> String.replace(~r/\n{3,}/, "\n\n")
         |> String.trim()
 
       _ ->
         ""
     end
   end
+
+  # Source whitespace is incidental; only HTML structure introduces line breaks.
+  # Some parsers discard whitespace-only nodes between adjacent links.
+  defp text_with_breaks([{"a", _, _} = link, {"a", _, _} = next | rest]),
+    do: [text_with_breaks(link), " ", text_with_breaks([next | rest])]
+
+  defp text_with_breaks([node | rest]), do: [text_with_breaks(node), text_with_breaks(rest)]
+  defp text_with_breaks([]), do: []
+  defp text_with_breaks(text) when is_binary(text), do: String.replace(text, ~r/\s+/u, " ")
+  defp text_with_breaks({"br", _, _}), do: "\n"
+  defp text_with_breaks({tag, _, _}) when tag in ["head", "script", "style"], do: ""
+
+  defp text_with_breaks({tag, _, children})
+       when tag in [
+              "p",
+              "div",
+              "h1",
+              "h2",
+              "h3",
+              "h4",
+              "h5",
+              "h6",
+              "section",
+              "article",
+              "header",
+              "footer",
+              "blockquote",
+              "ul",
+              "ol",
+              "dl",
+              "table",
+              "hr"
+            ] do
+    ["\n\n", text_with_breaks(children), "\n\n"]
+  end
+
+  defp text_with_breaks({tag, _, children}) when tag in ["tr", "li", "dt", "dd"],
+    do: [text_with_breaks(children), "\n"]
+
+  defp text_with_breaks({tag, _, children}) when tag in ["td", "th"],
+    do: [" ", text_with_breaks(children), " "]
+
+  defp text_with_breaks({_, _, children}), do: text_with_breaks(children)
+  defp text_with_breaks(_), do: ""
 
   defp preserve_link_destination({"a", attributes, children} = node) do
     href =

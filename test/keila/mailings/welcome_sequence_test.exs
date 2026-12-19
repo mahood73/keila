@@ -122,9 +122,9 @@ defmodule Keila.Mailings.WelcomeSequenceTest do
         type: :html,
         html_body: """
         <html><body>
-          <p>Welcome to the newsletter.</p>
-          <a href="https://example.com/book.pdf">Download your book</a>
-          <a href="{{ unsubscribe_link }}">Unsubscribe</a>
+          <p>Welcome to the newsletter.<br>Enjoy your book.</p>
+          <p><a href="https://example.com/book.pdf">Download your book</a></p>
+          <p><a href="{{ unsubscribe_link }}">Unsubscribe</a></p>
         </body></html>
         """
       )
@@ -152,6 +152,10 @@ defmodule Keila.Mailings.WelcomeSequenceTest do
     for message <- [first_message, second_message] do
       link = Keila.Mailings.get_unsubscribe_link(project.id, message.id)
       assert message.html_body =~ link
+
+      assert message.text_body =~
+               "Welcome to the newsletter.\nEnjoy your book.\n\nDownload your book"
+
       assert message.text_body =~ "Unsubscribe (#{link})"
       assert message.text_body =~ "Download your book (https://example.com/book.pdf)"
     end
