@@ -2,6 +2,7 @@ defmodule KeilaWeb.PublicFormController do
   use KeilaWeb, :controller
   require Logger
   alias Keila.{Contacts, Mailings, Tracking}
+  alias KeilaWeb.Turnstile
   alias Keila.Contacts.Contact
   alias Keila.Contacts.FormParams
   import Ecto.Changeset
@@ -29,14 +30,30 @@ defmodule KeilaWeb.PublicFormController do
     form = conn.assigns.form
     contact_params = params["contact"] || %{}
 
+    protected = Turnstile.enabled?(form)
+
+    if protected and not Turnstile.valid?(conn.body_params["cf-turnstile-response"]) do
+      changeset =
+        contact_params
+        |> Contact.changeset_from_form(form)
+        |> add_error(:captcha, dgettext("auth", "Please complete the captcha."))
+        |> Map.put(:action, :insert)
+
+      render_form(conn, 400, changeset, form)
+    else
+      submit_verified(conn, form, contact_params, params, protected)
+    end
+  end
+
+  defp submit_verified(conn, form, contact_params, params, protected) do
     opts =
-      if form.settings.captcha_required,
+      if not protected and form.settings.captcha_required,
         do: [changeset_transform: check_captcha_changeset_transform(params)],
         else: []
 
     case Contacts.perform_form_action(form, contact_params, opts) do
       {:ok, contact = %Contact{}} ->
-        data = if form.settings.captcha_required, do: %{"captcha" => true}, else: %{}
+        data = if protected or form.settings.captcha_required, do: %{"captcha" => true}, else: %{}
         Tracking.log_event("subscribe", contact.id, data)
 
         conn

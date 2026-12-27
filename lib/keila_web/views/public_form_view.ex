@@ -116,8 +116,10 @@ defmodule KeilaWeb.PublicFormView do
   end
 
   defp render_captcha(form, mode, f) do
+    turnstile = KeilaWeb.Turnstile.enabled?(form)
+
     cond do
-      form.settings.captcha_required and mode == :preview ->
+      (turnstile or form.settings.captcha_required) and mode == :preview ->
         content_tag(:div, class: "p-5 h-15 shadow bg-gray-50 text-sm rounded w-1/3") do
           content_tag(:label) do
             [
@@ -128,10 +130,10 @@ defmodule KeilaWeb.PublicFormView do
           end
         end
 
-      form.settings.captcha_required ->
+      turnstile or form.settings.captcha_required ->
         content_tag(:div, class: "flex flex-col") do
           with_validation(f, :captcha) do
-            KeilaWeb.Captcha.captcha_tag()
+            if turnstile, do: KeilaWeb.Turnstile.tag(), else: KeilaWeb.Captcha.captcha_tag()
           end
         end
 
