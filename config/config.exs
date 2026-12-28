@@ -7,6 +7,8 @@
 # General application configuration
 import Config
 
+config :phoenix, :filter_parameters, ["password", "cf-turnstile-response"]
+
 config :keila, ecto_repos: [Keila.Repo]
 
 config :keila, KeilaWeb.ContactsCsvExport, chunk_size: 100

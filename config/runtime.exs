@@ -212,6 +212,27 @@ if config_env() == :prod do
       """)
   end
 
+  turnstile =
+    for key <- ~w(FORM_ID SITE_KEY SECRET_KEY HOSTNAMES) do
+      System.get_env("TURNSTILE_" <> key, "") |> String.trim()
+    end
+
+  unless Enum.all?(turnstile, &(&1 == "")) do
+    [form_id, site_key, secret_key, hosts] = turnstile
+    hostnames = String.split(hosts, ~r/[,\s]+/, trim: true)
+
+    if "" in turnstile or hostnames == [] do
+      raise "Turnstile requires FORM_ID, SITE_KEY, SECRET_KEY and HOSTNAMES"
+    end
+
+    config :keila, KeilaWeb.Turnstile,
+      form_id: form_id,
+      site_key: site_key,
+      secret_key: secret_key,
+      hostnames: hostnames,
+      request_options: []
+  end
+
   # Captcha
   captcha_site_key = System.get_env("CAPTCHA_SITE_KEY") || System.get_env("HCAPTCHA_SITE_KEY")
 

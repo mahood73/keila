@@ -83,6 +83,7 @@ defmodule Keila.MixProject do
       {:hashids, "~> 2.1"},
       {:argon2_elixir, "~> 2.3"},
       {:req, "~> 0.5"},
+      {:finch, "~> 0.23.0"},
       {:nimble_csv, "~> 1.3"},
       {:nimble_parsec, "~> 1.4"},
       {:oban, "~> 2.24"},

@@ -32,6 +32,13 @@ defmodule Keila.Application do
         }
       ] ++ scheduler_spec() ++ tz_updates_spec()
 
+    children =
+      if Application.get_env(:keila, KeilaWeb.Turnstile) do
+        [KeilaWeb.Turnstile.finch_spec() | children]
+      else
+        children
+      end
+
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Keila.Supervisor]
