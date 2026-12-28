@@ -89,6 +89,58 @@ defmodule KeilaWeb.TurnstileTest do
     assert [] == Repo.all(Message)
   end
 
+  test "a timed-out verification cannot block the next signup", %{
+    conn: conn,
+    path: path,
+    params: params
+  } do
+    # Keep the first HTTP/1 response outstanding until the second request finishes.
+    # A mocked transport error cannot reproduce reuse of a timed-out socket.
+    parent = self()
+
+    verify = fn request, _ ->
+      {:ok, body, _} = Plug.Conn.read_body(request)
+
+      case URI.decode_query(body)["response"] do
+        "slow" ->
+          send(parent, {:waiting, self()})
+
+          receive do
+            :release -> Req.Test.json(request, %{success: false})
+          after
+            5000 -> Plug.Conn.send_resp(request, 503, "")
+          end
+
+        "fresh" ->
+          Req.Test.json(request, @valid)
+      end
+    end
+
+    start_supervised!(Turnstile.finch_spec())
+
+    server =
+      start_supervised!({Bandit, plug: verify, ip: {127, 0, 0, 1}, port: 0, startup_log: false})
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(server)
+    options = [url: "http://127.0.0.1:#{port}/turnstile/v0/siteverify", receive_timeout: 500]
+    config = Application.fetch_env!(:keila, Turnstile)
+    Application.put_env(:keila, Turnstile, Keyword.put(config, :request_options, options))
+
+    submit = fn token -> post(conn, path, Map.put(params, "cf-turnstile-response", token)) end
+    assert html_response(submit.("slow"), 400) =~ "Please complete the captcha"
+    assert_receive {:waiting, worker}
+
+    try do
+      assert [] == Repo.all(Contacts.FormParams)
+      assert [] == Repo.all(Message)
+      assert redirected_to(submit.("fresh")) == "https://site.example/pending"
+      assert [_] = Repo.all(Contacts.FormParams)
+      assert [_] = Repo.all(Message)
+    after
+      send(worker, :release)
+    end
+  end
+
   test "signup, rejected replay and signed confirmation", %{
     conn: conn,
     path: path,

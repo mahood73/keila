@@ -8,6 +8,13 @@ defmodule KeilaWeb.Turnstile do
   @url "https://challenges.cloudflare.com/turnstile/v0/siteverify"
   @action "signup"
 
+  def finch_spec do
+    # After a receive timeout a late HTTP/1 response can still arrive on the socket.
+    # Use a fresh connection per verification without changing other Req clients.
+    pool = [conn_max_idle_time: 0, conn_opts: [transport_opts: [timeout: 3000]]]
+    {Finch, name: __MODULE__.Finch, pools: %{default: pool}}
+  end
+
   def enabled?(%{id: id}) when is_binary(id), do: config()[:form_id] == id
   def enabled?(_), do: false
 
@@ -31,7 +38,7 @@ defmodule KeilaWeb.Turnstile do
   def valid?(token) when is_binary(token) and byte_size(token) in 1..2048 do
     opts = [
       form: [secret: config()[:secret_key], response: token],
-      connect_options: [timeout: 3000],
+      finch: __MODULE__.Finch,
       receive_timeout: 5000,
       retry: false,
       redirect: false,
