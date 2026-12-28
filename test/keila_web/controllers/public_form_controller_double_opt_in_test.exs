@@ -60,6 +60,72 @@ defmodule KeilaWeb.PublicFormControllerDoubleOptInTest do
     end
   end
 
+  describe "public GET with a duplicate Accept-Language weight" do
+    @describetag :double_opt_in
+
+    setup %{conn: conn} do
+      {_logged_in, project} = with_login_and_project(conn)
+      form = insert_doi_form(project.id)
+      {:ok, params} = Contacts.create_form_params(form.id, %{email: "locale@example.com"})
+
+      params =
+        params
+        |> Ecto.Changeset.change(inserted_at: ten_minutes_ago())
+        |> Repo.update!()
+        |> Repo.reload!()
+
+      conn = put_req_header(build_conn(), "accept-language", "en;q=0.9;q=0.8")
+      %{conn: conn, form: form, params: params}
+    end
+
+    test "confirms once and consumes the pending signup", %{
+      conn: conn,
+      form: form,
+      params: params
+    } do
+      hmac = Contacts.double_opt_in_hmac(form.id, params.id)
+      path = Routes.public_form_path(conn, :double_opt_in, form.id, params.id, hmac)
+      assert html_response(get(conn, path), 200)
+      assert [contact] = Contacts.get_project_contacts(form.project_id)
+      assert contact.email == "locale@example.com"
+      assert contact.double_opt_in_at
+      refute Repo.reload(params)
+      assert_no_mail()
+    end
+
+    test "cancels without subscribing", %{conn: conn, form: form, params: params} do
+      hmac = Contacts.double_opt_in_hmac(form.id, params.id)
+      path = Routes.public_form_path(conn, :cancel_double_opt_in, form.id, params.id, hmac)
+      assert html_response(get(conn, path), 200) =~ "You will not be subscribed to this list."
+      assert [] = Contacts.get_project_contacts(form.project_id)
+      refute Repo.reload(params)
+      assert_no_mail()
+    end
+
+    test "invalid signatures preserve the pending signup", %{
+      conn: conn,
+      form: form,
+      params: params
+    } do
+      confirm = Routes.public_form_path(conn, :double_opt_in, form.id, params.id, "invalid")
+      cancel = Routes.public_form_path(conn, :cancel_double_opt_in, form.id, params.id, "invalid")
+
+      assert html_response(get(conn, confirm), 400)
+
+      assert redirected_to(get(conn, cancel), 302) ==
+               Routes.public_form_path(conn, :show, form.id)
+
+      assert [] = Contacts.get_project_contacts(form.project_id)
+      assert [^params] = Repo.all(Contacts.FormParams)
+      assert_no_mail()
+    end
+  end
+
+  defp assert_no_mail do
+    assert [] = Repo.all(Message)
+    refute_email_sent()
+  end
+
   describe "GET /double-opt-in" do
     @describetag :double_opt_in
     test "shows confirmation page when form_params is recent", %{conn: conn} do

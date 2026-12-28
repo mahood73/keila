@@ -56,21 +56,33 @@ defmodule KeilaWeb.PutLocalePlug do
     |> Plug.Conn.get_req_header("accept-language")
     |> Enum.join(",")
     |> String.split(",")
-    |> Enum.map(&String.trim/1)
-    |> Enum.map(fn language ->
-      case String.split(language, ";q=") do
-        [language] ->
-          {language, 1.0}
-
-        [language, quality] ->
-          case Float.parse(quality) do
-            {quality, _} -> {language, quality}
-            :error -> {language, 1.0}
-          end
-      end
-    end)
+    |> Enum.flat_map(&parse_language/1)
     |> Enum.sort_by(&elem(&1, 1), :desc)
     |> Enum.map(&elem(&1, 0))
     |> Enum.map(&String.replace(&1, "-", "_"))
+  end
+
+  # Validate the entire weight before parsing. Float.parse alone accepts
+  # numeric prefixes, including the first of several conflicting weights.
+  @weight ~r/\A[qQ]=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)\z/
+
+  defp parse_language(entry) do
+    case String.split(entry, ";", parts: 2) |> Enum.map(&String.trim/1) do
+      ["" | _] ->
+        []
+
+      [language] ->
+        [{language, 1.0}]
+
+      [language, weight] ->
+        case Regex.run(@weight, weight) do
+          [_, value] ->
+            {quality, _} = Float.parse(value)
+            if quality > 0, do: [{language, quality}], else: []
+
+          nil ->
+            []
+        end
+    end
   end
 end
